@@ -132,6 +132,7 @@ document.addEventListener("click", async e => {
     const { data, error } = await sb.functions.invoke("api", { body: { action: "meta", url: $("n_url").value } });
     t.textContent = "Gegevens ophalen";
     if (error || data?.error) return alert("Ophalen lukte niet. Vul de gegevens zelf in.");
+    if (data.blocked) alert("Deze winkel geeft de prijs niet vrij. Controleer de naam en vul prijs en eventueel foto zelf in.");
     if (data.title) $("n_title").value = data.title; if (data.image) $("n_img").value = data.image;
     if (data.price != null) $("n_price").value = String(data.price).replace(".", ",");
   }
@@ -154,7 +155,10 @@ function askBuy(id) {
   $("buyf").onsubmit = async ev => {
     if (ev.submitter?.value !== "ok") return;
     const { data } = await sb.rpc("mark_bought", { item_id: id, buyer_name: $("buyer").value });
-    if (data) sb.functions.invoke("api", { body: { action: "notify", item_id: id } });
+    if (data) {
+      const m = await sb.functions.invoke("api", { body: { action: "notify", item_id: id } });
+      if (m.error || !m.data?.ok) alert("Opgeslagen, maar de mail lukte niet: " + (m.error?.message || m.data?.detail || "onbekende fout"));
+    }
     else alert("Iemand was je net voor of je naam ontbreekt.");
     load();
   };
