@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verlanglijstjes</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Nunito:wght@400;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{--bg:#eef4ff;--ink:#1b2a4a;--card:#fff;--line:#d3def5;--sun:#ffc93c;--berry:#e0456b;--sky:#3b6fe0;--ok:#2f9e6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Nunito,system-ui,sans-serif}
+h1,h2,.tab,.cat,button{font-family:Fredoka,Nunito,sans-serif}
+header{padding:20px 16px 0;max-width:900px;margin:auto}
+h1{margin:0 0 12px;font-size:1.9rem}
+.tabs,.cats,.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tab{border:2px solid var(--ink);background:#fff;color:var(--ink);border-radius:999px;padding:8px 18px;font-size:1.05rem;cursor:pointer}
+.tab.on{background:var(--ink);color:#fff}
+.cat{border:0;background:none;color:var(--ink);padding:6px 4px;font-size:1rem;cursor:pointer;border-bottom:3px solid transparent}
+.cat.on{border-color:var(--sky);font-weight:700}
+main{max-width:900px;margin:auto;padding:12px 16px 60px}
+.bar{justify-content:space-between;margin:14px 0}
+select,input{font:inherit;padding:8px 10px;border:2px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);max-width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:14px}
+.card{background:var(--card);border:2px solid var(--line);border-radius:16px;overflow:hidden;position:relative;display:flex;flex-direction:column}
+.card.top{border-color:var(--sun);box-shadow:0 0 0 3px #ffc93c55}
+.card.done .ph{opacity:.45}
+.ph{display:block;aspect-ratio:1;background:#f1f5fd center/contain no-repeat;width:100%}
+.badge{position:absolute;top:8px;left:8px;background:var(--sun);font:700 .85rem Fredoka;padding:3px 10px;border-radius:999px}
+.info{padding:10px 12px 12px;display:flex;flex-direction:column;gap:6px;flex:1}
+.t{font-weight:700;overflow-wrap:anywhere}
+.p{font:700 1.2rem Fredoka;color:var(--sky)}
+.thanks{background:#e3f6ec;color:var(--ok);font-weight:700;border-radius:10px;padding:6px 8px;text-align:center}
+button.b{border:0;border-radius:10px;padding:8px 12px;font-size:.95rem;cursor:pointer;background:var(--berry);color:#fff}
+button.g{background:#e8eefb;color:var(--ink)}
+button.d{background:#fff;color:var(--berry);border:2px solid var(--berry)}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.panel{background:#fff;border:2px dashed var(--sky);border-radius:16px;padding:14px;margin:14px 0;display:grid;gap:8px}
+.empty{padding:40px 0;text-align:center;opacity:.7}
+footer{text-align:center;padding:20px}footer a{color:var(--ink);opacity:.5;font-size:.85rem;cursor:pointer}
+dialog{border:0;border-radius:16px;padding:20px;max-width:340px;width:90%}dialog::backdrop{background:#1b2a4a88}
+:focus-visible{outline:3px solid var(--sky);outline-offset:2px}
+</style>
+</head>
+<body>
+<header><h1>Verlanglijstjes</h1><div class="tabs" id="tabs"></div></header>
+<main><div class="cats" id="cats"></div><div id="admin"></div>
+<div class="bar"><span id="count"></span>
+<select id="sort"><option value="top">Toppers eerst</option><option value="price">Prijs (laag naar hoog)</option><option value="alpha">Alfabetisch</option></select></div>
+<div class="grid" id="grid"></div></main>
+<footer><a id="login">Beheer</a></footer>
+
+<dialog id="buy"><form method="dialog" id="buyf"><h2 style="margin-top:0">Ik koop dit</h2>
+<p id="buyt"></p><input id="buyer" placeholder="Jouw naam" required maxlength="60" style="width:100%">
+<div class="row" style="margin-top:12px"><button class="b" value="ok">Bevestigen</button><button class="b g" value="x" formnovalidate>Annuleren</button></div></form></dialog>
+
+<script>
+// ===== VUL DIT IN (Supabase > Project Settings > API) =====
+const SB_URL = "https://frthxioqodmpkdrkbptb.supabase.co";
+const SB_KEY = "sb_publishable_FUnGObMw9NvEBJ_GvBVzRQ_6nxsMPjM";
+// ==========================================================
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const $ = id => document.getElementById(id);
+const eur = n => n == null ? "" : "€ " + Number(n).toFixed(2).replace(".", ",");
+let kids = [], cats = [], items = [], kid = null, cat = null, isAdmin = false;
+
+async function load() {
+  const [k, c, i] = await Promise.all([
+    sb.from("kids").select().order("sort"), sb.from("categories").select().order("sort"), sb.from("items").select()]);
+  kids = k.data || []; cats = c.data || []; items = i.data || [];
+  if (!kids.find(x => x.id === kid)) kid = kids[0]?.id;
+  const mine = cats.filter(x => x.kid_id === kid);
+  if (!mine.find(x => x.id === cat)) cat = mine[0]?.id;
+  render();
+}
+
+function render() {
+  $("tabs").innerHTML = kids.map(k => `<button class="tab ${k.id === kid ? "on" : ""}" data-k="${k.id}">${esc(k.name)}</button>`).join("");
+  const mine = cats.filter(c => c.kid_id === kid);
+  $("cats").innerHTML = mine.map(c => `<button class="cat ${c.id === cat ? "on" : ""}" data-c="${c.id}">${esc(c.name)}</button>`).join("");
+  let list = items.filter(i => i.category_id === cat);
+  const s = $("sort").value;
+  list.sort((a, b) => s === "price" ? (a.price ?? 1e9) - (b.price ?? 1e9)
+    : s === "alpha" ? a.title.localeCompare(b.title, "nl")
+    : (b.top - a.top) || a.title.localeCompare(b.title, "nl"));
+  $("count").textContent = list.length + (list.length === 1 ? " item" : " items");
+  $("grid").innerHTML = list.length ? list.map(card).join("") : "";
+  if (!list.length) $("grid").innerHTML = `<div class="empty">Nog niets op dit lijstje.</div>`;
+  $("admin").innerHTML = isAdmin ? adminPanel() : "";
+  $("login").textContent = isAdmin ? "Uitloggen" : "Beheer";
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function card(i) {
+  const done = i.status === "gekocht";
+  const img = i.image_url ? `style="background-image:url('${esc(i.image_url)}')"` : "";
+  const ph = i.url ? `<a class="ph" ${img} href="${esc(i.url)}" target="_blank" rel="noopener" aria-label="Naar de winkel"></a>` : `<div class="ph" ${img}></div>`;
+  let foot = "";
+  if (done) foot = `<div class="thanks">Bedankt om dit te kopen!</div>`;
+  else foot = `<button class="b" data-buy="${i.id}">Ik koop dit</button>`;
+  if (isAdmin) foot += `<div class="row">
+    <button class="b g" data-top="${i.id}">${i.top ? "Geen topper" : "Topper"}</button>
+    ${done ? `<button class="b g" data-open="${i.id}">Weer open</button>` : ""}
+    <button class="b g" data-price="${i.id}">Prijs</button>
+    <button class="b d" data-del="${i.id}">Verwijder</button></div>${done ? `<small>Koper: ${esc(i.buyer)}</small>` : ""}`;
+  return `<article class="card ${i.top ? "top" : ""} ${done ? "done" : ""}">${i.top ? `<span class="badge">★ Topper</span>` : ""}${ph}
+    <div class="info"><div class="t">${esc(i.title)}</div><div class="p">${eur(i.price)}</div>${foot}</div></article>`;
+}
+
+function adminPanel() {
+  return `<div class="panel"><b>Toevoegen aan ${esc(cats.find(c => c.id === cat)?.name || "")}</b>
+  <div class="row"><input id="n_url" placeholder="Link naar de winkel" style="flex:1;min-width:180px"><button class="b" id="fetch">Gegevens ophalen</button></div>
+  <input id="n_title" placeholder="Naam"><input id="n_img" placeholder="Foto-link"><input id="n_price" placeholder="Prijs, bv. 24,99" inputmode="decimal">
+  <label><input type="checkbox" id="n_top"> Topper</label><button class="b" id="add">Toevoegen</button>
+  <hr style="width:100%;border:1px solid var(--line)">
+  <div class="row"><input id="n_cat" placeholder="Nieuwe categorie"><button class="b g" id="addcat">Categorie toevoegen</button>
+  <button class="b d" id="delcat">Deze categorie verwijderen</button><button class="b g" id="renkid">Naam kind wijzigen</button></div></div>`;
+}
+
+document.addEventListener("click", async e => {
+  const t = e.target, d = t.dataset || {};
+  if (d.k) { kid = +d.k; cat = null; return load(); }
+  if (d.c) { cat = +d.c; return render(); }
+  if (d.buy) return askBuy(+d.buy);
+  if (d.top) { const i = items.find(x => x.id == d.top); await sb.from("items").update({ top: !i.top }).eq("id", i.id); return load(); }
+  if (d.open) { await sb.from("items").update({ status: "open", buyer: null }).eq("id", d.open); return load(); }
+  if (d.price) { const v = prompt("Nieuwe prijs:"); if (v) await sb.from("items").update({ price: parseFloat(v.replace(",", ".")) }).eq("id", d.price); return load(); }
+  if (d.del) { if (confirm("Verwijderen van de lijst? (Doe dit pas als jullie het ontvangen hebben.)")) await sb.from("items").delete().eq("id", d.del); return load(); }
+  if (t.id === "login") return isAdmin ? (await sb.auth.signOut(), setAdmin(false)) : doLogin();
+  if (t.id === "fetch") {
+    t.textContent = "Bezig…";
+    const { data, error } = await sb.functions.invoke("api", { body: { action: "meta", url: $("n_url").value } });
+    t.textContent = "Gegevens ophalen";
+    if (error || data?.error) return alert("Ophalen lukte niet. Vul de gegevens zelf in.");
+    if (data.title) $("n_title").value = data.title; if (data.image) $("n_img").value = data.image;
+    if (data.price != null) $("n_price").value = String(data.price).replace(".", ",");
+  }
+  if (t.id === "add") {
+    if (!$("n_title").value.trim()) return alert("Geef een naam in.");
+    const p = parseFloat($("n_price").value.replace(",", "."));
+    const { error } = await sb.from("items").insert({ category_id: cat, title: $("n_title").value.trim(), url: $("n_url").value || null,
+      image_url: $("n_img").value || null, price: isNaN(p) ? null : p, top: $("n_top").checked });
+    if (error) return alert(error.message); load();
+  }
+  if (t.id === "addcat" && $("n_cat").value.trim()) { await sb.from("categories").insert({ kid_id: kid, name: $("n_cat").value.trim(), sort: 99 }); load(); }
+  if (t.id === "delcat" && confirm("Categorie met alle items verwijderen?")) { await sb.from("categories").delete().eq("id", cat); cat = null; load(); }
+  if (t.id === "renkid") { const v = prompt("Nieuwe naam:"); if (v) { await sb.from("kids").update({ name: v }).eq("id", kid); load(); } }
+});
+$("sort").onchange = render;
+
+function askBuy(id) {
+  const i = items.find(x => x.id === id);
+  $("buyt").textContent = i.title; $("buyer").value = ""; $("buy").showModal();
+  $("buyf").onsubmit = async ev => {
+    if (ev.submitter?.value !== "ok") return;
+    const { data } = await sb.rpc("mark_bought", { item_id: id, buyer_name: $("buyer").value });
+    if (data) sb.functions.invoke("api", { body: { action: "notify", item_id: id } });
+    else alert("Iemand was je net voor of je naam ontbreekt.");
+    load();
+  };
+}
+
+async function doLogin() {
+  const email = prompt("E-mailadres:"); if (!email) return;
+  const password = prompt("Wachtwoord:"); if (!password) return;
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) return alert("Inloggen mislukt."); setAdmin(true);
+}
+function setAdmin(v) { isAdmin = v; render(); }
+sb.auth.getSession().then(({ data }) => { isAdmin = !!data.session; load(); });
+</script>
+</body>
+</html>
